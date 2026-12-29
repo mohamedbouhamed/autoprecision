@@ -28,11 +28,14 @@ class PackedLinear(nn.Module):
         scale = torch.where(scale == 0, 1.0, scale)
         self.register_buffer("scale", scale)
         codes = (groups / scale).round().clamp(-limit, limit).to(torch.int8)
-        if bits == 4:
+        self.register_buffer("codes", self._pack(codes))
+
+    def _pack(self, codes: Tensor) -> Tensor:
+        if self.bits == 4:
             flat = F.pad(codes.flatten(), (0, codes.numel() % 2))
             unsigned = (flat + 8).to(torch.uint8)
             codes = unsigned[::2] | (unsigned[1::2] << 4)
-        self.register_buffer("codes", codes)
+        return codes
 
     @property
     def nbytes(self) -> int:
@@ -75,3 +78,39 @@ def calibrate(
             if loss < error:
                 best, error = candidate, loss
     return best, error
+
+
+@torch.no_grad()
+def gptq(
+    weight: Tensor, x: Tensor, group_size: int = 64, damping: float = 0.01
+) -> PackedLinear:
+    """GPTQ reference variant. Fixed symmetric INT4 scales, natural column order."""
+    layer = PackedLinear(weight, 4, group_size)
+    if x.ndim < 2 or not x.numel() or x.shape[-1] != layer.width or damping <= 0:
+        raise ValueError("invalid calibration shape or damping")
+    x = x.flatten(0, -2).float()
+    gram = x.T @ x / len(x)
+    diagonal = gram.diagonal()
+    diagonal.add_(damping * diagonal.mean().clamp_min(1e-12))
+    inverse = torch.cholesky_inverse(torch.linalg.cholesky(gram))
+    upper = torch.linalg.cholesky(inverse, upper=True)
+    w = weight.float().clone()
+    codes = torch.zeros_like(w, dtype=torch.int8)
+    for start in range(0, layer.width, group_size):
+        end = min(start + group_size, layer.width)
+        scale = layer.scale[:, start // group_size, 0]
+        block = w[:, start:end].contiguous()
+        errors = torch.empty_like(block)
+        for j in range(end - start):
+            i = start + j
+            column = block[:, j]
+            q = (column / scale).round().clamp(-7, 7)
+            codes[:, i] = q
+            err = (column - q * scale) / upper[i, i]
+            errors[:, j] = err
+            block[:, j + 1 :].addr_(err, upper[i, i + 1 : end], alpha=-1)
+        # Propagate this group's errors to all later groups in one GEMM.
+        if end < layer.width:
+            w[:, end:].addmm_(errors, upper[start:end, end:], alpha=-1)
+    layer.codes = layer._pack(F.pad(codes, (0, -layer.width % group_size)))
+    return layer
