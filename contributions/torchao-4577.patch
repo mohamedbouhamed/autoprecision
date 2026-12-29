@@ -1,0 +1,47 @@
+diff --git a/test/experimental/test_mps_discovery.py b/test/experimental/test_mps_discovery.py
+new file mode 100644
+index 0000000..806a2dd
+--- /dev/null
++++ b/test/experimental/test_mps_discovery.py
+@@ -0,0 +1,27 @@
++# Copyright (c) Meta Platforms, Inc. and affiliates.
++# All rights reserved.
++#
++# This source code is licensed under the license found in the
++# LICENSE file in the root directory of this source tree.
++
++import runpy
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++import torch
++
++
++class TestMissingMpsLibrary(unittest.TestCase):
++    def test_missing_library_raises_import_error(self):
++        # Loading the package normally would already trigger operator registration.
++        root = Path(__file__).resolve().parents[2]
++        loader = runpy.run_path(str(root / "torchao/experimental/ops/mps/utils.py"))[
++            "_load_torchao_mps_lib"
++        ]
++        with (
++            patch.object(torch.ops, "torchao", object()),
++            patch.dict(loader.__globals__, _get_torchao_mps_lib_path=lambda: None),
++            self.assertRaisesRegex(ImportError, "libtorchao_ops_mps_aten"),
++        ):
++            loader()
+diff --git a/torchao/experimental/ops/mps/utils.py b/torchao/experimental/ops/mps/utils.py
+index 6fdfa07..fa803a8 100644
+--- a/torchao/experimental/ops/mps/utils.py
++++ b/torchao/experimental/ops/mps/utils.py
+@@ -55,7 +55,8 @@ def _load_torchao_mps_lib():
+     except AttributeError:
+         libpath = _get_torchao_mps_lib_path()
+         if libpath is None:
+-            raise RuntimeError(
++            # Allow pkgutil.walk_packages to skip this optional backend.
++            raise ImportError(
+                 "Could not find libtorchao_ops_mps_aten.dylib. "
+                 "Please build with TORCHAO_BUILD_EXPERIMENTAL_MPS=1"
+             )
