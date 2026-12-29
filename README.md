@@ -1,7 +1,30 @@
 # AutoPrecision
 
 A PyTorch research prototype for choosing weight precision under a storage budget.
-The current unit of experimentation is a bias-free linear projection.
+
+## Which projections deserve more bits?
+
+On SmolLM2-135M, a gradient-weighted allocation reduced perplexity by **10.94%**
+relative to the geometric mean of five random allocations at equal MLP storage.
+The comparison covers 4,080 held-out next-token predictions on Tiny Shakespeare.
+
+| Precision selection | Packed MLP bytes | Perplexity ↓ |
+| --- | ---: | ---: |
+| Original checkpoint decoded to FP32 | — | 37.94 |
+| Uniform INT8 | 84,602,880 | 38.09 |
+| Gradient-weighted | 54,521,856 | **40.80** |
+| Absolute error | 54,521,856 | 41.80 |
+| First and last projections | 54,521,856 | 42.40 |
+| Random, geometric mean | 54,521,856 | 45.81 |
+| Relative error | 54,521,856 | 47.61 |
+| Uniform INT4 | 44,789,760 | 48.73 |
+
+The gradient method improved on the random reference in all 16 windows.
+Two other calibration passages gave 40.96 and 40.98. The paired 95% bootstrap
+interval for the first passage's relative improvement was 9.97–11.89%.
+This is a single-model pilot. Evaluation uses decoded FP32 weights.
+
+[Reproduce the benchmark](docs/protocol.md) · [Raw scores and assignments](results/smollm.json) · [Fiche pour l’oral](docs/oral.md)
 
 ## Run locally
 
@@ -13,7 +36,7 @@ pytest -q
 python examples/compare.py
 ```
 
-## First experiment
+## Synthetic scale-search experiment
 
 Three independent 64 × 128 Gaussian weight matrices receive synthetic inputs.
 Every sixteenth input channel is amplified by 1, 5 or 25 depending on the layer.
@@ -45,7 +68,7 @@ because channel scales are stored explicitly.
   then discards options dominated by cheaper plans. It minimizes additive
   layer errors, a proxy for end-to-end quality. The frontier can grow large.
 - Storage includes padding and scales. Forward passes reconstruct dense weights.
-  Peak memory, inference speed and language model quality remain unmeasured.
+  Peak memory and inference speed remain unmeasured.
 
 ## Next experiments
 

@@ -51,3 +51,13 @@ For scoring we decode packed weights to FP32. Bytes count the packed MLP
 buffers only. No inference throughput, peak RAM or full checkpoint compression
 is inferred. The benchmark uses symmetric rounding throughout, without the
 optional AWQ-style scale search, to isolate allocation.
+
+## Exploratory follow-up
+
+After inspecting the first results, we added two checks on the same evaluation
+windows. These are exploratory comparisons. For a new confirmatory experiment
+use fresh data. The gradient score is recomputed for two other 256-token
+calibration passages starting at character offsets 100,000 and 200,000.
+The packed candidates are identical because rounding is independent of the
+calibration data. A positional control protects the first and last 11 MLP
+projections in model traversal order, with no backward pass.

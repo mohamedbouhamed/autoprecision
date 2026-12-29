@@ -29,7 +29,7 @@ def windows(tokenizer):
         ids = tokenizer.encode(text[start : start + 4096], add_special_tokens=False)
         return torch.tensor(ids[:256])
 
-    return encode(0)[None], torch.stack(
+    return torch.stack([encode(i) for i in (0, 100000, 200000)]), torch.stack(
         [encode(len(text) // 2 + i * 30000) for i in range(16)]
     )
 
@@ -118,12 +118,22 @@ def main():
         if ".mlp." in name and isinstance(layer, torch.nn.Linear)
     }
     assert len(layers) == 90 and all(m.bias is None for m in layers.values())
-    candidates = profile(model, calibration, list(layers.values()))
+    candidates = profile(model, calibration[:1], list(layers.values()))
+    assignments = dict(plans(candidates))
+    for index, passage in enumerate(calibration[1:], start=2):
+        alternate = profile(model, passage[None], list(layers.values()))
+        assignments[f"gradient-cal-{index}"] = dict(plans(alternate))["gradient"]
+        del alternate
+    # Exploratory positional baseline after inspecting the first allocation.
+    half = N_HIGH // 2
+    assignments["edges"] = (
+        [8] * half + [4] * (len(layers) - N_HIGH) + [8] * (N_HIGH - half)
+    )
     print("Calibrated", len(layers), "projections", flush=True)
     results = {"original": evaluate(model, test)}
     print("original", results["original"]["ppl"], flush=True)
     with torch.no_grad():
-        for name, bits in plans(candidates):
+        for name, bits in assignments.items():
             size = 0
             high = []
             for (key, layer), choices, b in zip(
