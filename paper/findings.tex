@@ -1,0 +1,26 @@
+\head{Quel critère choisir à stockage égal ?}
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Perplexité sur WikiText-2 & SmolLM2 & Qwen \\
+\midrule
+Modèle d’origine & 33,79 & 25,14 \\
+\midrule
+Allocation aléatoire & 41,73 & 28,78 \\
+Erreur relative & 42,06 & 28,68 \\
+Erreur quadratique moyenne & 37,83 & \textbf{27,05} \\
+Erreur pondérée par le gradient & \textbf{37,54} & 27,10 \\
+\midrule
+Stockage des quatre allocations & 54,52 Mo & 215,73 Mo \\
+\bottomrule
+\end{tabular}
+\end{center}
+Le gradient bat la moyenne aléatoire sur 14 fenêtres sur 16 pour SmolLM2 et 15 sur 16 pour Qwen. Face à l’erreur quadratique, les intervalles de variation relative incluent zéro dans les deux cas, de $-3,01$ à $+1,81$\,\% et de $-1,15$ à $+1,59$\,\%. Ce résultat ne démontre pas l’équivalence des méthodes.
+
+\head{Contrôles en quatre bits}
+Avec l’arrondi simple, la perplexité atteint 43,96 et 29,83. La recherche d’échelles inspirée d’\href{https://arxiv.org/abs/2306.00978}{AWQ} améliore ces valeurs à 39,92 et 28,02 en ajoutant 0,32 et 0,62 Mo. La variante \href{https://arxiv.org/abs/2210.17323}{GPTQ} à échelles fixes obtient 46,16 et 33,41. Ces résultats concernent nos implémentations avec 256 tokens de calibration.
+
+\head{Pourquoi la compression ralentit-elle le décodage ?}
+Sur quatre threads CPU, les modèles d’origine traitent 79,9 et 29,4 tokens/s. Au premier budget mixte, les poids décompressés une fois donnent 78,8 et 29,6 tokens/s. Le décompactage à chaque étape ramène le débit à 30,6 et 5,0 tokens/s. Le prototype reconstruit les matrices avant la multiplication. Un noyau fusionné serait à évaluer.
+
+{\small Mesure exploratoire avec cache KV, lot unitaire et médiane de trois séries de six tokens. Les octets comptent les poids et échelles des MLP uniquement.}

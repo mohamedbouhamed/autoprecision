@@ -1,0 +1,52 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=21mm]{geometry}
+\usepackage{booktabs,graphicx,xcolor,amsmath,hyperref,tikz}
+\definecolor{ink}{HTML}{17344D}
+\definecolor{teal}{HTML}{007974}
+\definecolor{orange}{HTML}{C85116}
+\hypersetup{colorlinks=true,urlcolor=teal}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\newcommand{\head}[1]{\par\medskip{\large\sffamily\bfseries\color{teal}#1}\par}
+\newcommand{\banner}[1]{{\small\sffamily\bfseries\color{teal}AUTOPRECISION\hfill #1}\par\vspace{5pt}{\color{ink}\hrule}\vspace{10pt}}
+\begin{document}
+\color{ink}
+\banner{NOTE DE RECHERCHE \quad / \quad 01}
+{\sffamily\bfseries\LARGE Quelles matrices méritent huit bits ?\par}
+{\large Allocation à budget fixe sur deux modèles de langage}
+
+\input{summary.tex}
+
+\head{Une expérience à coût constant}
+Chaque bloc du Transformer contient trois projections dans son réseau à propagation avant (MLP). Nous quantifions uniquement ces matrices. Dans chaque modèle elles ont toutes le même nombre de poids. Les poids sont arrondis symétriquement par groupes de 64, avec une échelle de 32 bits par groupe. Passer une matrice de quatre à huit bits coûte donc exactement un demi-octet par poids supplémentaire.
+
+Pour comparer les critères, nous gardons 22 des 90 projections de SmolLM2 et 18 des 72 projections de Qwen en huit bits. Les autres restent en quatre bits. Les embeddings, l’attention et la tête de sortie restent inchangés.
+
+\head{Relier l’erreur locale à la prédiction}
+Pour une projection $l$, on note $d_{li}(b)$ la variation de la composante $i$ de sa sortie après quantification à $b$ bits, à entrée inchangée. Une rétropropagation sur le modèle d’origine fournit $g_{li}$, la dérivée de la perte de prédiction par rapport à cette composante. On calcule
+\[
+ S_l(b)=\sum_i\bigl(g_{li}\,d_{li}(b)\bigr)^2,
+ \qquad G_l=S_l(4)-S_l(8).
+\]
+Les indices couvrent les tokens et canaux. Les plus grands gains $G_l$ sont prioritaires. Un simple échange montre que ce tri maximise la somme des gains à coût égal. Il reste une approximation de la qualité finale, car la somme des carrés ignore les compensations et les interactions entre projections.
+
+\head{Protocole et incertitude}
+La calibration utilise les 256 premiers tokens de la partition d’entraînement de WikiText-2 brut. Seize fenêtres de 128 tokens espacées dans la partition de test donnent 2\,032 prédictions par modèle. La perplexité est l’exponentielle de la perte moyenne. Une valeur plus faible est préférable. Les tokenizers diffèrent, ce qui limite les comparaisons directes entre modèles.
+
+La référence aléatoire est la moyenne géométrique de cinq tirages. Les intervalles à 95\,\% proviennent de 10\,000 rééchantillonnages appariés des fenêtres. Ils dépendent du passage de calibration et des cinq tirages retenus.
+\head{Exemple de calcul sur Qwen}
+Une matrice contient $896\times4\,864$ poids. À quatre bits, chaque groupe occupe 32 octets de codes et quatre octets d’échelle. À huit bits, il en occupe 68 au total. Pour 54 matrices en quatre bits et 18 en huit bits, le stockage vaut
+\[
+  \frac{896\times4\,864}{64}\,(54\times36+18\times68)
+  =215\,728\,128\ \text{octets}.
+\]
+Cela représente 35,3\,\% de moins que les 333,4 Mo en huit bits uniformes pour ces mêmes projections. La mémoire de travail dépend aussi des activations et du cache.
+\newpage
+\banner{RÉSULTATS \quad / \quad 02}
+{\sffamily\bfseries\LARGE Du stockage à la vitesse réelle\par}
+\input{plots.tex}
+
+{\small\textbf{Figure 1.} Perplexité en ordonnée. En vert, les configurations mesurées non dominées en stockage et en perplexité. En orange, la moyenne aléatoire au quart du budget de promotion. Chaque axe vertical commence à la perplexité du modèle d’origine.}
+
+\input{findings.tex}
+\end{document}

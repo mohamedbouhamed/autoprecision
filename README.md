@@ -2,7 +2,26 @@
 
 A PyTorch research prototype for choosing weight precision under a storage budget.
 
-## Which projections deserve more bits?
+## WikiText-2 replication
+
+At the same packed MLP budget, gradient weighting beat the geometric mean of
+five random allocations on both models. The simpler mean squared error (MSE)
+criterion was competitive and needs no backward pass. The paired 95% bootstrap
+intervals for gradient versus MSE include zero for both models.
+
+| Model | MLP MB | Random PPL | MSE PPL | Gradient PPL | Gradient vs random |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SmolLM2-135M | 54.52 | 41.73 | 37.83 | 37.54 | −10.05% |
+| Qwen2.5-0.5B | 215.73 | 28.78 | 27.05 | 27.10 | −5.84% |
+
+Each model was scored on 2,032 next-token predictions from WikiText-2 raw.
+Unpacking on every forward slowed single-token CPU decoding on this Mac.
+The storage figures describe packed MLP matrices and scales only.
+
+[Research note and Pareto plots (French)](paper/autoprecision.pdf) ·
+[Reproduce the runs](docs/wiki.md) · [Empirical frontiers](results/frontier.json)
+
+## First study on Tiny Shakespeare
 
 On SmolLM2-135M, a gradient-weighted allocation reduced perplexity by **10.94%**
 relative to the geometric mean of five random allocations at equal MLP storage.
@@ -68,13 +87,4 @@ because channel scales are stored explicitly.
   then discards options dominated by cheaper plans. It minimizes additive
   layer errors, a proxy for end-to-end quality. The frontier can grow large.
 - Storage includes padding and scales. Forward passes reconstruct dense weights.
-  Peak memory and inference speed remain unmeasured.
-
-## Next experiments
-
-1. Capture projection inputs on a small pretrained Qwen model and evaluate
-   perplexity on a disjoint text split. Compare against uniform precision at
-   matched storage, then repeat on Llama.
-2. Study clipping, group size and calibration sample count. Add a GPTQ baseline.
-3. Add model conversion, checkpoint round trips, and backend-specific runtime
-   benchmarks before making deployment claims.
+  Peak memory remains unmeasured.
