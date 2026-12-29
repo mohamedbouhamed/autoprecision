@@ -2,6 +2,44 @@
 
 A PyTorch research prototype for choosing weight precision under a storage budget.
 
+## Inference on Apple Silicon
+
+[Qwen notebook](examples/quickstart.ipynb) · [M4 Qwen results](results/m4-qwen.json) · [M4 SmolLM2 results](results/m4-model.json)
+
+Install with `python -m pip install -e '.[dev,benchmark]'`. Given a single-device
+Qwen2.5-0.5B model on MPS in FP16 and tokenizer output tensors:
+
+```python
+from autoprecision import AdaptiveQuantizer
+
+quantizer = AdaptiveQuantizer(memory_budget="580MB")
+model = quantizer.quantize(model, calibration_ids=calibration)
+print(quantizer.benchmark(prompt))
+```
+
+Conversion replaces bias-free MLP projections in place for inference. The budget
+includes model parameters and buffers, excluding allocator overhead, scratch
+space and the KV cache. Conversion temporarily holds additional weights.
+Supply representative tokens to minimize projection output MSE. Omitting them
+uses weight reconstruction error. An omitted benchmark prompt reuses the first
+calibration sequence or 16 zero IDs. This allocator does not require gradients.
+
+| M4 run | Tensor MB | Median ms/token | Tokens/s | WikiText sample PPL |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen FP16 | 988.1 | 15.33 | 65.2 | 25.14 |
+| Qwen INT4/8 | 579.1 | 13.15 | 76.0 | 26.90 |
+| SmolLM2 FP16 | 269.0 | 10.50 | 95.3 | 33.79 |
+| SmolLM2 INT4/8 | 165.8 | 10.84 | 92.2 | 37.28 |
+
+After the [data downloads](docs/wiki.md), run `python -m benchmarks.apple`.
+Tested on Apple M4 with PyTorch 2.16.0. Private MPS operators require compatible
+PyTorch builds. INT4 uses groups of 64 and FP16 scales and offsets. INT8 uses
+one FP16 scale per row. Other devices use reference decoding. These formats
+and budgets differ from the CPU study below. Timing uses greedy cached decoding,
+batch one, 31-token prefill excluded, one warm-up and five 16-step runs.
+MPS live bytes are process snapshots before timing, not peak GPU memory.
+Results depend on hardware and workload.
+
 ## WikiText-2 replication
 
 At the same packed MLP budget, gradient weighting beat the geometric mean of
